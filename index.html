@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Feliz Navidad</title>
+<style>
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 50% 55%, #0f1a3d 0%, #070b1c 55%, #03040b 100%) #03040b;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  #lienzo { position: fixed; display: block; }
+
+  #intro {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: radial-gradient(ellipse at 50% 45%, #0f1a3d 0%, #070b1c 55%, #03040b 100%);
+    transition: opacity 0.9s, visibility 0.9s;
+  }
+
+  #intro.oculto { opacity: 0; visibility: hidden; }
+
+  #cielo { display: block; width: 100%; height: 100%; }
+
+  .boton-continuar {
+    position: absolute;
+    left: 50%;
+    bottom: max(10%, calc(env(safe-area-inset-bottom) + 20px));
+    transform: translate(-50%, 20px);
+    padding: 14px 40px;
+    border: 1px solid #ffd978;
+    border-radius: 30px;
+    background: rgba(40, 30, 8, 0.75);
+    color: #ffe9ad;
+    font: bold 18px Georgia, serif;
+    letter-spacing: 2px;
+    white-space: nowrap;
+    cursor: pointer;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.8s, transform 0.8s, visibility 0.8s;
+  }
+
+  .boton-continuar.visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(-50%, 0);
+    box-shadow: 0 0 22px rgba(255, 205, 80, 0.55);
+  }
+
+  .boton-inicio {
+    position: fixed;
+    z-index: 5;
+    top: calc(env(safe-area-inset-top) + 10px);
+    left: calc(env(safe-area-inset-left) + 10px);
+    width: clamp(40px, 9vmin, 54px);
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+    filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6));
+    transition: transform 0.2s;
+  }
+
+  .boton-inicio:hover { transform: scale(1.1); }
+  .boton-inicio svg { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+
+<canvas id="lienzo"></canvas>
+
+<!-- BOTON CASITA: regresa a la estrella -->
+<button class="boton-inicio" id="botonInicio" type="button" aria-label="Inicio" title="Inicio">
+  <svg viewBox="0 0 100 100">
+    <defs>
+      <linearGradient id="plata" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#b9bec4"/><stop offset="1" stop-color="#6f757c"/>
+      </linearGradient>
+      <radialGradient id="verde" cx="0.5" cy="0.75" r="0.75">
+        <stop offset="0" stop-color="#b6ee3a"/><stop offset="0.6" stop-color="#5cb411"/><stop offset="1" stop-color="#2f7305"/>
+      </radialGradient>
+    </defs>
+    <circle cx="50" cy="50" r="49" fill="url(#plata)"/>
+    <circle cx="50" cy="50" r="41" fill="url(#verde)"/>
+    <path d="M50 22 L78 48 L73 53 L50 32 L27 53 L22 48 Z M65 26 h8 v14 l-8 -7 Z M31 53 L50 36 L69 53 V74 H56 V60 H44 V74 H31 Z" fill="#fff"/>
+    <ellipse cx="50" cy="27" rx="30" ry="15" fill="#fff" opacity="0.28"/>
+  </svg>
+</button>
+
+<!-- MUSICA DE FONDO -->
+<audio id="musica" preload="auto" playsinline>
+  <source src="Musica1.mp4" type="audio/mp4">
+</audio>
+
+<!-- PANTALLA DE ENTRADA -->
+<div id="intro">
+  <canvas id="cielo"></canvas>
+  <button class="boton-continuar" id="botonContinuar" type="button">Continuar</button>
+</div>
+
+<script>
+/* ===================== MUSICA ===================== */
+const AUDIO_PARTE  = 0.6;   // que parte de la cancion suena: 0.5 = la mitad (0.25 = un cuarto, 1 = completa)
+const AUDIO_VOLUMEN = 0.7;  // volumen normal
+const AUDIO_FADE   = 3;     // segundos de desvanecimiento antes de cortarse
+
+const musica = document.getElementById("musica");
+musica.volume = AUDIO_VOLUMEN;
+
+function iniciarMusica() {
+  musica.play().catch(() => {
+    console.log("Haz clic en la página para iniciar la música.");
+  });
+}
+
+// Empieza la cancion desde el principio (se usa con el boton Reiniciar)
+function reiniciarMusica() {
+  musica.currentTime = 0;
+  musica.volume = AUDIO_VOLUMEN;
+  iniciarMusica();
+}
+
+// Corta la musica sola cuando llega a la parte que elegiste (con fade al final)
+function controlarMusica() {
+  if (musica.paused || !isFinite(musica.duration)) return;
+
+  const fin = musica.duration * AUDIO_PARTE;
+  const resta = fin - musica.currentTime;
+
+  if (resta <= 0) {
+    musica.pause();
+    return;
+  }
+
+  musica.volume = resta < AUDIO_FADE
+    ? AUDIO_VOLUMEN * Math.max(0, resta / AUDIO_FADE)
+    : AUDIO_VOLUMEN;
+}
+
+/* ===================== CONFIGURACION ===================== */
+const MENSAJE = "F E L I Z   N A V I D A D ";
+const BUILD = 9;
+const TURNS = 5;
+const ROT_SPEED = 0.35;
+
+/* ================================== GEOMETRIA =================================== */
+const COLS = 84, ROWS = 58;
+const CX = COLS >> 1;
+const TOP = 10, BOTTOM = 46;
+const TRUNK_TOP = 47, TRUNK_BOTTOM = 50;
+const TEXT_ROW = 53;
+const MAXHALF = 26, TIERS = 4;
+const NB = 96, NB2 = 192;
+
+const GOLD = [255, 205, 80];
+
+const ORNAMENTS = [
+  [235,50,50],
+  [255,200,60],
+  [70,130,255],
+  [255,90,200],
+  [255,140,40],
+  [120,230,255]
+];
+
+const STAR = [
+  "    *    ",
+  "   ***   ",
+  "*********",
+  " ******* ",
+  "  ** **  "
+];
+
+const GIFTS = [
+  [-31, 47, 8, 5, [200, 40, 40], [255, 210, 80]],
+  [-23, 48, 7, 4, [50, 90, 220], [255, 255, 255]],
+  [16, 48, 7, 4, [235, 170, 40], [220, 40, 40]],
+  [23, 47, 8, 5, [200, 40, 40], [255, 235, 150]],
+];
+
+/* ================================== UTILIDADES ================================== */
+function mulberry32(a) {
+  return function () {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const ease = x => {
+  x = Math.min(1, Math.max(0, x));
+  return x * x * (3 - 2 * x);
+};
+
+const scale = (c, k) => [
+  c[0] * k,
+  c[1] * k,
+  c[2] * k
+];
+
+function halfWidth(r) {
+  const tt = ((r - TOP) / (BOTTOM - TOP + 1)) * TIERS;
+  const k = Math.floor(tt), f = tt - k;
+  return MAXHALF * ((k + 0.35 + 0.65 * f) / TIERS);
+}
+
+/* ================================== ESTADO ====================================== */
+let rnd, stars, snow, orn, chars, garland;
+let t = 0;
+
+function reiniciar() {
+  rnd = mulberry32();
+
+  const R = (a, b) => a + rnd() * (b - a);
+  const pick = arr => arr[Math.floor(rnd() * arr.length)];
+
+  t = 0;
+
+  stars = Array.from(
+    { length: 95 },
+    () => [
+      Math.floor(rnd() * COLS),
+      Math.floor(rnd() * (ROWS - 4)),
+      R(0, 6.28)
+    ]
+  );
+
+  snow = Array.from(
+    { length: 130 },
+    () => ({
+      x: R(0, COLS),
+      y: R(0, ROWS),
+      v: R(2.5, 7),
+      ph: R(0, 6.28),
+      ch: pick([".", "*", "+", "."])
+    })
+  );
+
+  orn = new Map();
+  chars = new Map();
+
+  for (let r = TOP; r <= BOTTOM; r++) {
+    for (let b = 0; b < NB; b++) {
+      if (rnd() < 0.07) {
+        orn.set(r * 1000 + b, {
+          col: pick(ORNAMENTS),
+          sp: R(1.5, 4),
+          ph: R(0, 6.28)
+        });
+      }
+    }
+
+    for (let b = 0; b < NB2; b++) {
+      chars.set(r * 1000 + b, {
+        ch: pick("xX%&#*+".split("")),
+        g: Math.floor(R(150, 225)),
+        ph: R(0, 6.28)
+      });
+    }
+  }
+
+  garland = [];
+  const n = 560;
+
+  for (let k = 0; k < n; k++) {
+    const q = k / n;
+
+    garland.push({
+      q,
+      r: Math.round(BOTTOM - q * (BOTTOM - TOP)),
+      ang: q * 2 * Math.PI * TURNS
+    });
+  }
+}
+
+const sway = () => 0;
+
+/* ================================== ESCENA ====================================== */
+let grid = new Array(COLS * ROWS);
+
+function put(x, y, ch, col) {
+  if (x >= 0 && x < COLS && y >= 0 && y < ROWS) {
+    grid[y * COLS + x] = [ch, col];
+  }
+}
+
+function construir() {
+  grid.fill(null);
+
+  const p = ease(t / BUILD);
+  const theta = t * ROT_SPEED;
+
+  // Estrellas de fondo
+  for (const [x, y, ph] of stars) {
+    const b = 0.35 + 0.65 * (
+      0.5 + 0.5 * Math.sin(t * 1.3 + ph)
+    );
+
+    put(x, y, ".", scale([190, 200, 255], b));
+  }
+
+  // Nieve
+  for (const f of snow) {
+    const x = Math.floor(
+      f.x + Math.sin(t * 0.8 + f.ph) * 1.5
+    );
+
+    const c = 190 + Math.floor(65 * (f.v / 7));
+
+    put(
+      ((x % COLS) + COLS) % COLS,
+      Math.floor(f.y) % ROWS,
+      f.ch,
+      [c, c, 255]
+    );
+  }
+
+  // Tronco
+  if (p >= 0.04) {
+    for (let y = TRUNK_TOP; y <= TRUNK_BOTTOM; y++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        put(
+          CX + dx,
+          y,
+          (dx + y) & 1 ? "#" : "H",
+          [110 - 8 * Math.abs(dx), 70, 35]
+        );
+      }
+    }
+  }
+
+  // Follaje
+  for (let r = TOP; r <= BOTTOM; r++) {
+    const h = halfWidth(r);
+    const ih = Math.floor(h);
+    const hn = (BOTTOM - r) / (BOTTOM - TOP);
+
+    const tt = ((r - TOP) / (BOTTOM - TOP + 1)) * TIERS;
+    const hem = (tt - Math.floor(tt)) > 0.86;
+    const off = Math.round(sway(r));
+
+    for (let dx = -ih; dx <= ih; dx++) {
+      const phi = Math.asin(
+        Math.max(-1, Math.min(1, dx / h))
+      );
+
+      const src = phi;
+
+      const wave = 0.5 + 0.5 * Math.sin(
+        hn * 2 * Math.PI * TURNS + src
+      );
+
+      const thr = hn * 0.8 + 0.2 * wave;
+
+      if (p < thr) continue;
+
+      const x = CX + dx + off;
+
+      if (p < 1 && p - thr < 0.035) {
+        put(x, r, "*", [255, 245, 180]);
+        continue;
+      }
+
+      if (Math.abs(dx) >= ih) {
+        put(x, r, dx < 0 ? "/" : "\\", [150, 255, 170]);
+        continue;
+      }
+
+      const u = (((src / (2 * Math.PI)) % 1) + 1) % 1;
+
+      const o = orn.get(
+        r * 1000 + (Math.floor(u * NB) % NB)
+      );
+
+      if (o) {
+        const b = 0.5 + 0.5 * Math.sin(t * o.sp + o.ph);
+
+        put(
+          x,
+          r,
+          b > 0.55 ? "@" : "O",
+          scale(o.col, 0.5 + 0.5 * b)
+        );
+
+        continue;
+      }
+
+      const c = chars.get(
+        r * 1000 + (Math.floor(u * NB2) % NB2)
+      );
+
+      const luz = 0.4 + 0.6 * (
+        0.5 + 0.5 * Math.cos(phi + 0.5)
+      );
+
+      const k = luz * (
+        0.88 + 0.12 * Math.sin(t * 2 + c.ph)
+      );
+
+      if (hem) {
+        put(x, r, "=", [200, 255, 210]);
+      } else {
+        put(x, r, c.ch, scale([30, c.g, 55], k));
+      }
+    }
+  }
+
+  // Guirnalda dorada
+  for (const g of garland) {
+    if (g.q > p) continue;
+
+    const phi = g.ang + theta;
+
+    if (Math.cos(phi) <= 0) continue;
+
+    const x = CX + Math.round(
+      (halfWidth(g.r) - 0.5) * Math.sin(phi)
+    ) + Math.round(sway(g.r));
+
+    const b = 0.8 + 0.2 * Math.sin(t * 4 + g.q * 40);
+
+    put(x, g.r, "@", scale(GOLD, b));
+    put(x + 1, g.r, "*", scale(GOLD, b * 0.85));
+  }
+
+  // Cometa que sube en espiral
+  if (p < 1) {
+    for (let i = 0; i < 28; i++) {
+      const qq = p - i * 0.0055;
+
+      if (qq < 0) break;
+
+      const r = Math.round(
+        BOTTOM - qq * (BOTTOM - TOP)
+      );
+
+      const ang = qq * 2 * Math.PI * TURNS;
+
+      const dx = (halfWidth(r) + 1.5) * Math.sin(ang + theta);
+      const x = CX + Math.round(dx) + Math.round(sway(r));
+
+      put(
+        x,
+        r,
+        i === 0 ? "@" : "*",
+        i === 0 ? [255, 255, 255] : scale(GOLD, 1 - i / 30)
+      );
+    }
+  }
+
+  // Regalos
+  if (p >= 0.12) {
+    for (const [gx, gy, w, h, body, rib] of GIFTS) {
+      for (let yy = 0; yy < h; yy++) {
+        for (let xx = 0; xx < w; xx++) {
+          const onRib = xx === (w >> 1) || yy === (h >> 1);
+
+          put(
+            CX + gx + xx,
+            gy + yy,
+            onRib ? "+" : "X",
+            onRib ? rib : scale(body, 0.7 + 0.3 * (xx % 2))
+          );
+        }
+      }
+    }
+  }
+
+  // Estrella de la punta
+  if (p >= 0.97) {
+    const off = 0;
+    const pulse = 0.75 + 0.25 * Math.sin(t * 3);
+
+    STAR.forEach((line, j) => {
+      for (let i = 0; i < line.length; i++) {
+        if (line[i] !== "*") continue;
+
+        const centro = j === 2 && i === 4;
+
+        put(
+          CX - 4 + i + off,
+          4 + j,
+          centro ? "@" : "*",
+          centro
+            ? [255, 255, 230]
+            : scale([255, 235, 120], pulse)
+        );
+      }
+    });
+  }
+
+
+  // Mensaje
+  if (p >= 1) {
+    const k = Math.min(1, (t - BUILD) / 2);
+    const colores = [[255, 90, 90], [90, 230, 120], GOLD];
+    const start = CX - (MENSAJE.length >> 1);
+
+    for (let i = 0; i < MENSAJE.length; i++) {
+      if (MENSAJE[i] !== " ") {
+        put(start + i, TEXT_ROW, MENSAJE[i], scale(colores[(i >> 1) % 3], k));
+      }
+    }
+  }
+}
+
+function actualizar(dt) {
+  t += dt;
+
+  for (const f of snow) {
+    f.y += f.v * dt;
+
+    if (f.y >= ROWS) {
+      f.y -= ROWS;
+      f.x = Math.random() * COLS;
+    }
+  }
+}
+
+/* ================================== DIBUJO ====================================== */
+const canvas = document.getElementById("lienzo");
+const ctx = canvas.getContext("2d");
+
+let cw = 8, chh = 14, fontPx = 14;
+
+const FUENTE = '"Consolas", "Menlo", "DejaVu Sans Mono", "Courier New", monospace';
+const colorCache = new Map();
+
+const css = c => {
+  const r = Math.min(255, Math.max(0, c[0] | 0)) & 0xF8;
+  const g = Math.min(255, Math.max(0, c[1] | 0)) & 0xF8;
+  const b = Math.min(255, Math.max(0, c[2] | 0)) & 0xF8;
+  const key = (r << 16) | (g << 8) | b;
+  let s = colorCache.get(key);
+
+  if (!s) {
+    s = `rgb(${r},${g},${b})`;
+    colorCache.set(key, s);
+  }
+  return s;
+};
+
+// El pino se agranda todo lo posible segun la pantalla (celular o laptop)
+function ajustar() {
+  const dpr = window.devicePixelRatio || 1;
+
+  ctx.font = `100px ${FUENTE}`;
+  const proporcion = ctx.measureText("M").width / 100;
+
+  fontPx = Math.max(6, Math.min(
+    innerWidth / (65 * proporcion),      // ancho del pino con sus regalos
+    innerHeight / (55 * 1.08)            // alto desde la estrella hasta el mensaje
+  ));
+
+  cw = fontPx * proporcion;
+  chh = fontPx * 1.08;
+
+  const w = Math.ceil(COLS * cw);
+  const h = Math.ceil(ROWS * chh);
+
+  canvas.style.width = w + "px";
+  canvas.style.height = h + "px";
+  canvas.style.left = (innerWidth - w) / 2 + "px";
+  canvas.style.top = (innerHeight / 2 - 30 * chh) + "px";
+
+  canvas.width = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function dibujar() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  construir();
+
+  ctx.font = `bold ${fontPx}px ${FUENTE}`;
+  ctx.textBaseline = "top";
+  let last = "";
+
+  for (let i = 0; i < grid.length; i++) {
+    const c = grid[i];
+    if (!c) continue;
+
+    // La fila del mensaje va con la letra original (sin negrita)
+    const fila = Math.floor(i / COLS);
+    ctx.font = `${fila === TEXT_ROW ? "" : "bold "}${fontPx}px ${FUENTE}`;
+
+    const s = css(c[1]);
+    if (s !== last) {
+      ctx.fillStyle = s;
+      last = s;
+    }
+    ctx.fillText(c[0], (i % COLS) * cw, Math.floor(i / COLS) * chh);
+  }
+}
+
+/* ================================== ANIMACION DEL PINO ============================= */
+let ultimo = 0, cuadroPino = 0;
+
+function bucle(ahora) {
+  const dt = Math.max(0, Math.min(0.05, (ahora - ultimo) / 1000));
+  ultimo = ahora;
+
+  actualizar(dt);
+  dibujar();
+  controlarMusica();
+
+  cuadroPino = requestAnimationFrame(bucle);
+}
+
+/* ================================== ENTRADA ====================================== */
+const intro = document.getElementById("intro");
+const cielo = document.getElementById("cielo");
+const cx2 = cielo.getContext("2d");
+const botonContinuar = document.getElementById("botonContinuar");
+
+const CAMBIOS = [4.0, 5.6, 7.2, 8.8];   // estrella -> 1 -> 2 -> 3 -> estrella
+const EXPLOTA = 11.4;                     // segundo en que explota la estrella
+
+let W = 0, H = 0, S = 0, CY = 0;
+let tiempoIntro = 0, previo = 0, cuadroIntro = 0;
+let luces = [], explotado = false, radio = 0;
+
+const azar = (a, b) => a + Math.random() * (b - a);
+
+const fondo = Array.from({ length: 140 }, () => ({
+  x: Math.random(), y: Math.random(), r: azar(0.3, 1.6), f: azar(0, 6.28)
+}));
+
+// Lucecita dibujada una sola vez para que vaya fluido en el celular
+const chispa = document.createElement("canvas");
+chispa.width = chispa.height = 32;
+{
+  const c = chispa.getContext("2d");
+  const g = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, "rgba(255,248,210,1)");
+  g.addColorStop(0.3, "rgba(255,218,110,0.85)");
+  g.addColorStop(1, "rgba(255,180,50,0)");
+  c.fillStyle = g;
+  c.fillRect(0, 0, 32, 32);
+}
+
+function luz(x, y, r, alfa) {
+  cx2.globalAlpha = Math.max(0, Math.min(1, alfa));
+  cx2.drawImage(chispa, x - r * 2.2, y - r * 2.2, r * 4.4, r * 4.4);
+}
+
+function brillo(x, y, r, alfa) {
+  const g = cx2.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(255,255,240,${alfa})`);
+  g.addColorStop(0.25, `rgba(255,215,110,${alfa * 0.65})`);
+  g.addColorStop(1, "rgba(255,190,60,0)");
+  cx2.globalAlpha = 1;
+  cx2.fillStyle = g;
+  cx2.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+function punto(x, y, r, color) {
+  cx2.globalAlpha = 1;
+  cx2.fillStyle = color;
+  cx2.beginPath();
+  cx2.arc(x, y, r, 0, Math.PI * 2);
+  cx2.fill();
+}
+
+// Rayo de luz delgado de la estrella
+function rayo(largo, angulo, alfa) {
+  cx2.save();
+  cx2.globalAlpha = 1;
+  cx2.translate(W / 2, CY);
+  cx2.rotate(angulo);
+  const g = cx2.createLinearGradient(-largo, 0, largo, 0);
+  g.addColorStop(0, "rgba(255,210,100,0)");
+  g.addColorStop(0.5, `rgba(255,250,225,${alfa})`);
+  g.addColorStop(1, "rgba(255,210,100,0)");
+  cx2.fillStyle = g;
+  cx2.beginPath();
+  cx2.moveTo(-largo, 0);
+  cx2.lineTo(0, -4);
+  cx2.lineTo(largo, 0);
+  cx2.lineTo(0, 4);
+  cx2.fill();
+  cx2.restore();
+}
+
+// Puntos de un dibujo hecho en un lienzo oculto
+function puntos(dibuja, paso) {
+  const o = document.createElement("canvas");
+  o.width = W;
+  o.height = H;
+  const c = o.getContext("2d");
+  dibuja(c);
+  const d = c.getImageData(0, 0, W, H).data, lista = [];
+
+  for (let y = 0; y < H; y += paso) {
+    for (let x = 0; x < W; x += paso) {
+      if (d[(y * W + x) * 4 + 3] > 128) lista.push([x, y]);
+    }
+  }
+  return lista.sort(() => Math.random() - 0.5);
+}
+
+function prepararFormas() {
+  radio = S * 0.42;
+  const paso = Math.max(4, Math.round(S / 85));
+  const tam = S * 0.75;
+
+  const estrella = puntos(c => {
+    c.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? radio * 0.44 : radio;
+      const a = -Math.PI / 2 + i * Math.PI / 5;
+      c.lineTo(W / 2 + Math.cos(a) * r, CY + Math.sin(a) * r);
+    }
+    c.fill();
+  }, paso);
+
+  const numeros = ["1", "2", "3"].map(n => puntos(c => {
+    c.font = `bold ${tam}px Georgia, serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(n, W / 2, CY);
+  }, paso));
+
+  const formas = [estrella, ...numeros, estrella];
+  const total = Math.max(...formas.map(f => f.length));
+
+  luces = Array.from({ length: total }, (_, i) => {
+    const a = azar(0, 6.28), lejos = Math.hypot(W, H) * azar(0.55, 0.8);
+    return {
+      ox: W / 2 + Math.cos(a) * lejos,
+      oy: H / 2 + Math.sin(a) * lejos,
+      p: formas.map(f => f[i % f.length]),
+      espera: azar(0, 1),
+      f: azar(0, 6.28),
+      r: azar(1.3, 2.3),
+      demora: azar(0, 0.45),     // cada lucecita sale a su tiempo
+      curva: azar(-0.22, 0.22),  // y viaja en curva
+      x: 0, y: 0, vx: 0, vy: 0
+    };
+  });
+}
+
+function ajustarCielo() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = Math.round(innerWidth);
+  H = Math.round(innerHeight);
+  S = Math.min(W, H * 0.7, 700);
+  CY = H * 0.42;
+  cielo.width = W * dpr;
+  cielo.height = H * dpr;
+  cx2.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+// La estrella revienta en polvo dorado hacia todos lados
+function explotar() {
+  explotado = true;
+  const alcance = Math.max(W, H);
+
+  for (const l of luces) {
+    const a = Math.atan2(l.y - CY, l.x - W / 2) + azar(-0.5, 0.5);
+    const v = azar(0.03, 1) ** 1.6 * alcance * 1.3;
+    l.vx = Math.cos(a) * v;
+    l.vy = Math.sin(a) * v;
+    l.r *= azar(0.35, 1.1);
+  }
+}
+
+function moverLuces(t) {
+  let paso = 0;
+  while (paso < CAMBIOS.length - 1 && t >= CAMBIOS[paso + 1]) paso++;
+  for (const l of luces) {
+    const q = 1 - (1 - Math.min(1, Math.max(0, (t - l.espera) / 2))) ** 3;
+    const k = Math.min(1, Math.max(0, (t - CAMBIOS[paso] - l.demora) / 0.95));
+    const cambio = k * k * k * (k * (k * 6 - 15) + 10);   // arranca y frena suave
+    const arco = Math.sin(cambio * Math.PI) * l.curva;
+
+    const de = l.p[paso], a = l.p[paso + 1];
+    const dx = a[0] - de[0], dy = a[1] - de[1];
+    const mx = de[0] + dx * cambio - dy * arco;
+    const my = de[1] + dy * cambio + dx * arco;
+    const vaiven = (1 - q) * 60 + 1.1;
+
+    l.x = l.ox + (mx - l.ox) * q + Math.sin(t * 3 + l.f) * vaiven;
+    l.y = l.oy + (my - l.oy) * q + Math.cos(t * 2.4 + l.f) * vaiven;
+
+    const alfa = 0.65 + 0.35 * Math.sin(t * 4 + l.f);
+    punto(l.x, l.y, l.r * 2.8, `rgba(255,190,50,${alfa * 0.13})`);
+    punto(l.x, l.y, l.r, `rgba(255,228,130,${alfa})`);
+  }
+}
+
+function moverPolvo(t, dt) {
+  const d = t - EXPLOTA;
+  const freno = Math.pow(0.12, dt);
+
+  for (const l of luces) {
+    l.vx = l.vx * freno + Math.sin(t * 1.3 + l.f) * 9 * dt;
+    l.vy = l.vy * freno + 14 * dt;
+    l.x += l.vx * dt;
+    l.y += l.vy * dt;
+
+    // El polvo que cae vuelve a aparecer arriba, muy tenue
+    if (l.y > H + 10) {
+      l.y = azar(-H * 0.4, -10);
+      l.x = azar(0, W);
+      l.vy = 0;
+    }
+
+    const destello = 0.55 + 0.45 * Math.sin(t * 5 + l.f * 3);
+    luz(l.x, l.y, l.r, destello * Math.max(0.35, 1 - d * 0.2));
+  }
+}
+
+function bucleIntro(ahora) {
+  const dt = Math.max(0, Math.min(0.05, (ahora - previo) / 1000));
+  previo = ahora;
+  tiempoIntro += dt;
+  const t = tiempoIntro;
+
+  cx2.globalCompositeOperation = "source-over";
+  cx2.clearRect(0, 0, W, H);
+
+  cx2.fillStyle = "#cdd8ff";
+  for (const e of fondo) {
+    cx2.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(t * 1.2 + e.f));
+    cx2.beginPath();
+    cx2.arc(e.x * W, e.y * H, e.r, 0, Math.PI * 2);
+    cx2.fill();
+  }
+
+  cx2.globalCompositeOperation = "lighter";
+
+  // La estrella brilla con sus destellos
+  const resplandor = Math.max(
+    ease((t - 2.2) / 0.8) * (1 - ease((t - 3.9) / 0.6)),
+    ease((t - 9.7) / 0.8) * (1 - ease((t - EXPLOTA) / 0.15))
+  );
+  if (t >= EXPLOTA && !explotado) explotar();
+
+  if (explotado) {
+    const destello = 1 - (t - EXPLOTA) / 0.9;
+    if (destello > 0) brillo(W / 2, CY, radio * (1.5 + (t - EXPLOTA) * 3), destello * 0.9);
+    moverPolvo(t, dt);
+  } else {
+    moverLuces(t);
+  }
+
+  if (resplandor > 0) {
+    const pulso = 1 + 0.08 * Math.sin(t * 6);
+    brillo(W / 2, CY, radio * 1.5 * pulso, 0.55 * resplandor);
+    for (let i = 0; i < 4; i++) {
+      rayo(radio * (i % 2 ? 1.4 : 2) * pulso, i * Math.PI / 4, 0.8 * resplandor);
+    }
+  }
+
+  cx2.globalAlpha = 1;
+
+  if (t > EXPLOTA + 1.3) botonContinuar.classList.add("visible");
+
+  cuadroIntro = requestAnimationFrame(bucleIntro);
+}
+
+/* ================================== CONTROLES ====================================== */
+
+// Pantalla de la estrella (al abrir la pagina y con la casita)
+function irAlInicio() {
+  cancelAnimationFrame(cuadroIntro);
+  cancelAnimationFrame(cuadroPino);
+  musica.pause();
+
+  ajustarCielo();
+  prepararFormas();
+  tiempoIntro = 0;
+  explotado = false;
+  botonContinuar.classList.remove("visible");
+  intro.classList.remove("oculto");
+
+  previo = performance.now();
+  cuadroIntro = requestAnimationFrame(bucleIntro);
+}
+
+// Pantalla del pino: se construye desde cero y suena la cancion
+function irAlPino() {
+  intro.classList.add("oculto");
+  botonContinuar.classList.remove("visible");
+
+  reiniciar();
+  reiniciarMusica();
+
+  cancelAnimationFrame(cuadroPino);
+  ultimo = performance.now();
+  cuadroPino = requestAnimationFrame(bucle);
+
+  setTimeout(() => {
+    if (intro.classList.contains("oculto")) cancelAnimationFrame(cuadroIntro);
+  }, 900);
+}
+
+botonContinuar.addEventListener("click", irAlPino);
+document.getElementById("botonInicio").addEventListener("click", irAlInicio);
+
+addEventListener("resize", () => {
+  ajustar();
+  const ancho = W;
+  ajustarCielo();
+  // Si gira el celular mientras corre la entrada, se acomodan las figuras
+  if (ancho !== W && !explotado) prepararFormas();
+});
+
+reiniciar();
+ajustar();
+irAlInicio();
+
+</script>
+</body>
+</html>
